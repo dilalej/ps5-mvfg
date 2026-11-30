@@ -19,7 +19,9 @@ static void check(int cond, const char *what) {
 
 int main(void) {
     const char *const tmp = getenv("TMPDIR");
-    char root[512], sb[512], p[600], q[600], out[512];
+    /* Room for root (up to 511 bytes) plus the longest suffix below, so gcc's -Wformat-truncation is not
+     * triggered by a path that cannot be truncated in practice either. */
+    char root[512], sb[768], p[832], q[832], out[832];
     struct stat st;
     snprintf(root, sizeof(root), "%sgame-data-XXXXXX", tmp && *tmp ? tmp : "/tmp/");
     if (!mkdtemp(root)) {
