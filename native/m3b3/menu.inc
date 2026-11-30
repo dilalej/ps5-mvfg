@@ -260,8 +260,9 @@ static void mx_pad(int s, uint32_t pressed)
 static void menu_read_switches(void)
 {
     mx_load();
+    const bool mvfg_only = (g_backend && g_backend->IsMvfgOnly());
     g_mval[MI_GEN] = flag_on("gens0") ? 2 : flag_on("gens1") ? 1 : 0;
-    g_mval[MI_ENGINE] = flag_on("lsfg") ? 1 : 0; /* MOTION unless /data/ps5-fg-lsfg (mvfg.inc) */
+    g_mval[MI_ENGINE] = mvfg_only ? 0 : (flag_on("lsfg") ? 1 : 0); /* MOTION unless /data/ps5-fg-lsfg (mvfg.inc) */
     g_mval[MI_HUDBOX] = flag_on("hudalways") ? 0 : 1; /* DETECT unless /data/ps5-fg-hudalways (mvfg.inc) */
     g_mval[MI_STALE] = flag_on("nostale") ? 1 : 0;
     g_mval[MI_CUT] = flag_on("nocut") ? 1 : 0;
@@ -283,7 +284,8 @@ static void menu_write_switches(void)
     flag_set("gens0", g_mval[MI_GEN] == 2);
     flag_set("gens1", g_mval[MI_GEN] == 1);
     flag_set("lsfg", g_mval[MI_ENGINE] == 1);
-    flag_set("mvfg", g_mval[MI_ENGINE] == 0); /* the old opt-in flag, kept in step for older builds */
+    if (!(g_backend && g_backend->IsMvfgOnly()))
+        flag_set("mvfg", g_mval[MI_ENGINE] == 0); /* the old opt-in flag, kept in step for older builds */
     flag_set("hudalways", g_mval[MI_HUDBOX] == 0);
     flag_set("huddetect", g_mval[MI_HUDBOX] == 1); /* the old opt-in, kept in step for older builds */
     flag_set("nostale", g_mval[MI_STALE] == 1);
@@ -480,6 +482,8 @@ static void menu_input(uint32_t b, uint64_t now)
     const int d = (pressed & (MB_RIGHT | MB_CROSS)) ? 1 : (pressed & MB_LEFT) ? -1 : 0;
     if (d)
     {
+        if (!g_menu_page && s == MI_ENGINE && g_backend && g_backend->IsMvfgOnly())
+            return;
         const int n = items[s].nvals;
         vals[s] = (vals[s] + n + d) % n;
         g_menu_values++;
@@ -892,6 +896,7 @@ static void *menu_thread(void *arg)
                 v.vals[i] = v.page == 2 ? mx_row_val(i) : v.page ? g_pval[i] : g_mval[i];
             v.real_fps = g_mstat_real, v.gen_fps = g_mstat_gen;
             v.hdr = hdr;
+            v.mvfg_only = (g_backend && g_backend->IsMvfgOnly());
             const uint64_t t0 = tsc();
             md_render(g_mpic.cv, v);
             const uint64_t t1 = tsc();

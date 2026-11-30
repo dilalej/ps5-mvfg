@@ -1744,14 +1744,24 @@ extern "C" __attribute__((visibility("default"))) int module_start(long argc, co
             return 23;
     }
 
-    /* 3. the player's Lossless.dll -> SPIR-V shader modules */
-    const std::string path = lsfg::FindLosslessDll(LSFG_FOLDER);
+    /* 3. the player's Lossless.dll -> SPIR-V shader modules (or opt-in standalone MVFG-only backend) */
+    bool want_mvfg_only = false;
+#if G6_MVFG
+    {
+        struct stat st;
+        want_mvfg_only = stat("/data/ps5-fg-mvfgonly", &st) == 0;
+    }
+#endif
     lsfg::ShaderModules modules;
-    if (lsfg::LoadShaderModules(path, modules) != lsfg::LosslessStatus::Ok)
-        return 9;
+    if (!want_mvfg_only)
+    {
+        const std::string path = lsfg::FindLosslessDll(LSFG_FOLDER);
+        if (lsfg::LoadShaderModules(path, modules) != lsfg::LosslessStatus::Ok)
+            return 9;
+    }
     mark(6);
 
-    /* 4. the LSFG backend */
+    /* 4. the LSFG / MVFG backend */
     if (!vkGetPhysicalDeviceFormatProperties) return 12;
     if (!vkCreateSampler) return 13;
     if (!vkCreateComputePipelines) return 14;
@@ -1770,6 +1780,7 @@ extern "C" __attribute__((visibility("default"))) int module_start(long argc, co
         vkGetPhysicalDeviceFormatProperties(pd, VK_FORMAT_R8_UNORM, &props);
     }
     mark(8);
+    if (!want_mvfg_only)
     {
         VkSamplerCreateInfo sci = {};
         sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -1835,11 +1846,22 @@ extern "C" __attribute__((visibility("default"))) int module_start(long argc, co
 #endif
     /* global, never freed: the module and its frame loop live for the process */
     g_backend = new lsfg::Backend();
-    /* wide_flow: -1 = auto (probe the driver's storage-image support; ps5vk takes no
-     * R8_UNORM storage image, so the flow images go into R32_SFLOAT with the shaders'
-     * r8 storage declarations retyped - the port's designed path). 0 forced the R8
-     * path and vkCreateImage refused it (VK_ERROR_FORMAT_NOT_SUPPORTED). */
-    bool created = g_backend->Create(pd, device, allocator, modules, LSFG_W, LSFG_H, LSFG_FORMAT, g_flow, error, -1);
+    bool created = false;
+#if G6_MVFG
+    if (want_mvfg_only)
+    {
+        flog("/data/ps5-worker.txt", "lsfg: creating opt-in standalone MVFG-only backend (/data/ps5-fg-mvfgonly)\n");
+        created = g_backend->CreateMvfgOnly(pd, device, allocator, LSFG_W, LSFG_H, LSFG_FORMAT, error);
+    }
+    else
+#endif
+    {
+        /* wide_flow: -1 = auto (probe the driver's storage-image support; ps5vk takes no
+         * R8_UNORM storage image, so the flow images go into R32_SFLOAT with the shaders'
+         * r8 storage declarations retyped - the port's designed path). 0 forced the R8
+         * path and vkCreateImage refused it (VK_ERROR_FORMAT_NOT_SUPPORTED). */
+        created = g_backend->Create(pd, device, allocator, modules, LSFG_W, LSFG_H, LSFG_FORMAT, g_flow, error, -1);
+    }
 #if G6_ZEROCOPY
     if (!created && zc_wanted)
     {
@@ -1902,7 +1924,15 @@ extern "C" __attribute__((visibility("default"))) int module_start(long argc, co
      * generation, has to happen here: once the hook replaces the game's flips, the game waits on
      * every frame the worker has not flipped yet */
     static const bool k_run_chain_test = true;
-    if (k_run_chain_test)
+    bool run_chain = k_run_chain_test;
+#if G6_MVFG
+    if (g_backend->IsMvfgOnly())
+    {
+        run_chain = false;
+        flog("/data/ps5-worker.txt", "lsfg: MVFG-only mode -> skipping LSFG warm-up chain test\n");
+    }
+#endif
+    if (run_chain)
     {
         const char *const CHAIN_LOG = "/data/ps5-chain.txt";
         VkCommandPool cpool = VK_NULL_HANDLE;

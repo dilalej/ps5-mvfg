@@ -131,6 +131,7 @@ struct md_view
     int vals[MD_MAX_ITEMS]; /* the page's values */
     int real_fps, gen_fps;  /* < 0: still measuring */
     bool hdr;
+    bool mvfg_only; /* true when /data/ps5-fg-mvfgonly is active (LSFG not loaded) */
 };
 static inline const md_item *md_page_items(int page, int *count)
 {
@@ -513,7 +514,8 @@ static void md_render(uint16_t *cv, const md_view &v)
         int vi = v.vals[i];
         if (vi < 0 || vi >= it.nvals)
             vi = 0;
-        const char *s = it.vals[vi] ? it.vals[vi] : "";
+        const bool locked_mvfg = (v.page == 0 && i == MI_ENGINE && v.mvfg_only);
+        const char *s = locked_mvfg ? "MOTION ONLY" : (it.vals[vi] ? it.vals[vi] : "");
         const bool on = strcmp(s, "OFF") != 0 && strcmp(s, "UNAVAILABLE") != 0;
         const md_rgb col = on ? MD_CYAN : md_rgb{138, 144, 168};
         const float tw = md_text_w(MF_PILL, s, 2.f);
@@ -538,6 +540,8 @@ static void md_render(uint16_t *cv, const md_view &v)
     /* help (up to two lines), footer: credit with the X logo, the shortcut */
     {
         const char *h = (v.sel >= 0 && v.sel < count && items[v.sel].help) ? items[v.sel].help : "";
+        if (v.page == 0 && v.sel == MI_ENGINE && v.mvfg_only)
+            h = "MVFG-only mode (/data/ps5-fg-mvfgonly): LSFG is not\nloaded. Remove that switch to enable LSFG.";
         float y = MD_Y0 + (float)count * row_h + (count > 9 ? 20.f : 26.f);
         for (int line = 0; line < 2 && *h; line++, y += 36.f)
         {
