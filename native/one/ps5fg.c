@@ -25,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/user.h>
 
@@ -531,7 +532,10 @@ int main(void) {
     raise_rights();
     report_switches();
 #if ONE_TESTER
-    if (!tester_dll_ok()) {
+    /* #49: the standalone MVFG-only backend loads no Lossless shaders, so the player's Lossless.dll is not needed
+     * when /data/ps5-fg-mvfgonly is there (the module reads the same switch and skips FindLosslessDll). */
+    struct stat mvfg_st;
+    if (stat("/data/ps5-fg-mvfgonly", &mvfg_st) != 0 && !tester_dll_ok()) {
         out("ps5-fg: done\n");
         return 1;
     }
